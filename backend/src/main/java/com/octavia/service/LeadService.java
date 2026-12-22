@@ -1,22 +1,28 @@
 package com.octavia.service;
 
+import com.octavia.model.DashboardStats;
 import com.octavia.model.Lead;
 import com.octavia.model.LeadRequest;
+import com.octavia.repository.LeadRepository;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Demo-grade in-memory lead store. Swap for a database repository
- * (Spring Data JPA + PostgreSQL/H2) before real production use.
- */
+/** Lead storage backed by Spring Data JPA — survives restarts. */
 @Service
 public class LeadService {
 
-    private final List<Lead> leads = new CopyOnWriteArrayList<>();
+    private final LeadRepository repository;
 
+    public LeadService(LeadRepository repository) {
+        this.repository = repository;
+    }
+
+    @Transactional
     public Lead create(LeadRequest request) {
         Lead lead = new Lead(
                 UUID.randomUUID().toString(),
@@ -26,11 +32,22 @@ public class LeadService {
                 request.teamSize(),
                 request.message(),
                 Instant.now());
-        leads.add(lead);
-        return lead;
+        return repository.save(lead);
     }
 
+    @Transactional(readOnly = true)
     public List<Lead> findAll() {
-        return List.copyOf(leads);
+        return repository.findAllByOrderByCreatedAtDesc();
+    }
+
+    @Transactional(readOnly = true)
+    public DashboardStats stats() {
+        Instant startOfToday = LocalDate.now(ZoneId.systemDefault())
+                .atStartOfDay(ZoneId.systemDefault())
+                .toInstant();
+        return new DashboardStats(
+                repository.count(),
+                repository.countByCreatedAtGreaterThanEqual(startOfToday),
+                repository.findTop10ByOrderByCreatedAtDesc());
     }
 }

@@ -1,9 +1,13 @@
 package com.octavia.api;
 
+import com.octavia.model.ChatRequest;
+import com.octavia.model.ChatResponse;
+import com.octavia.model.DashboardStats;
 import com.octavia.model.Lead;
 import com.octavia.model.LeadRequest;
 import com.octavia.model.RoiRequest;
 import com.octavia.model.RoiResponse;
+import com.octavia.service.ChatService;
 import com.octavia.service.LeadService;
 import com.octavia.service.RoiService;
 import jakarta.validation.Valid;
@@ -24,10 +28,12 @@ public class ApiController {
 
     private final RoiService roiService;
     private final LeadService leadService;
+    private final ChatService chatService;
 
-    public ApiController(RoiService roiService, LeadService leadService) {
+    public ApiController(RoiService roiService, LeadService leadService, ChatService chatService) {
         this.roiService = roiService;
         this.leadService = leadService;
+        this.chatService = chatService;
     }
 
     @GetMapping("/health")
@@ -68,5 +74,17 @@ public class ApiController {
     @GetMapping("/leads")
     public List<Lead> listLeads() {
         return leadService.findAll();
+    }
+
+    /** Rule-based assistant answering questions about Octavia. */
+    @PostMapping("/chat")
+    public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
+        return chatService.answer(request.message());
+    }
+
+    /** Lead totals and recent demo requests for the dashboard view. */
+    @GetMapping("/dashboard/stats")
+    public DashboardStats dashboardStats() {
+        return leadService.stats();
     }
 }

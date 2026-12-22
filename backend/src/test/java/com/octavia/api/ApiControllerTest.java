@@ -56,6 +56,54 @@ class ApiControllerTest {
     }
 
     @Test
+    void chatAnswersCapabilityQuestions() throws Exception {
+        mockMvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"What can Octavia do?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.topic").value("capabilities"))
+                .andExpect(jsonPath("$.reply").isNotEmpty())
+                .andExpect(jsonPath("$.suggestions").isArray());
+    }
+
+    @Test
+    void chatFallsBackGracefully() throws Exception {
+        mockMvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"zqxjkvb\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.topic").value("fallback"));
+    }
+
+    @Test
+    void chatRejectsBlankMessage() throws Exception {
+        mockMvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void dashboardStatsReflectSavedLeads() throws Exception {
+        String body = """
+                {"name":"Dash RK","email":"dash@example.com","company":"Dashboard Co",
+                 "teamSize":"11-50","message":"Stats check"}
+                """;
+        mockMvc.perform(post("/api/leads")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated());
+        mockMvc.perform(get("/api/dashboard/stats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalLeads").isNumber())
+                .andExpect(jsonPath("$.leadsToday").isNumber())
+                .andExpect(jsonPath("$.recentLeads[0].company").isNotEmpty());
+        mockMvc.perform(get("/api/leads"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").isNotEmpty());
+    }
+
+    @Test
     void invalidLeadIsRejected() throws Exception {
         String body = "{\"name\":\"\",\"email\":\"not-an-email\",\"company\":\"\"}";
         mockMvc.perform(post("/api/leads")

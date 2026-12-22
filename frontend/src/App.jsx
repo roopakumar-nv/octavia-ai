@@ -8,6 +8,8 @@ const chapters = [
   { id: 'security', label: '05 · Security' },
   { id: 'roi', label: '06 · ROI' },
   { id: 'demo', label: '07 · Demo' },
+  { id: 'chat', label: '08 · Ask Octavia' },
+  { id: 'dashboard', label: '09 · Dashboard' },
 ];
 
 const capabilities = [
@@ -132,6 +134,200 @@ function useActiveChapter() {
 const money = (n) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n);
 
+
+const CHAT_SUGGESTIONS = [
+  'What can Octavia do?',
+  'How does the ROI calculator work?',
+  'Is my customer data secure?',
+  'How do I book a demo?',
+];
+
+// Local mirror of the Java chat engine, used when the backend is offline
+// (e.g. the GitHub Pages build has no API behind it).
+function localChatAnswer(message) {
+  const text = message.toLowerCase();
+  const rules = [
+    [['capabilit', 'what can', 'features', 'journeys', 'churn', 'copilot'],
+      'Octavia combines adaptive journeys, conversational care with human handoff, signal stitching, an experiment studio, revenue-moment detection and a team copilot. See the Capabilities chapter for each one.'],
+    [['roi', 'return', 'savings', 'calculator', 'worth'],
+      'The ROI calculator estimates support savings (tickets resolved automatically × cost per ticket) plus revenue lift. Try the sliders in the ROI chapter — with the Java API running it calculates server-side.'],
+    [['price', 'pricing', 'cost', 'plan', 'pay'],
+      'Pricing depends on customer volume and channels, so there is no public list in this demo. Book a demo with your team size and ticket volume for a real estimate.'],
+    [['security', 'secure', 'privacy', 'encrypt', 'gdpr', 'residency', 'sso'],
+      'Data is encrypted in transit and at rest, access is role-based with SSO/SCIM, regional residency is available, and your data never trains models for anyone else.'],
+    [['governance', 'guardrail', 'approval', 'brand voice', 'escalation', 'human'],
+      'You set readable guardrails — brand voice, refund limits, escalation thresholds — and Octavia acts inside them, explains decisions, and asks a human before anything irreversible.'],
+    [['live data', 'real time', 'streaming', 'timeline', 'intent'],
+      'Clicks, carts, tickets and renewals stream into one timeline with sub-second ingestion, identity resolution across channels, and intent/sentiment scoring on every interaction.'],
+    [['demo', 'book', 'trial', 'contact', 'get started'],
+      'Scroll to the Demo chapter and fill the short form — with the backend running, your request is saved to the database and appears in the dashboard below.'],
+    [['dashboard', 'leads', 'database', 'stored'],
+      'Demo requests are stored via Spring Data JPA in an H2 file database, so they survive restarts. The dashboard below shows totals and recent requests.'],
+    [['hello', 'hi', 'hey', 'vanakkam'],
+      'Hello! Ask me about capabilities, ROI, security, governance, pricing or booking a demo.'],
+    [['thank', 'great', 'nice', 'super'],
+      "You're welcome! The demo form below takes under a minute if you'd like a closer look."],
+  ];
+  for (const [keys, reply] of rules) {
+    if (keys.some((k) => text.includes(k))) return reply;
+  }
+  return 'I can help with capabilities, live data, ROI, pricing, security, governance and booking a demo. Try one of the suggestions below.';
+}
+
+function ChatSection() {
+  const [messages, setMessages] = useState([
+    { role: 'assistant', text: "Hi, I'm the Octavia assistant. Ask me anything about the platform — or tap a suggestion." },
+  ]);
+  const [input, setInput] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [suggestions, setSuggestions] = useState(CHAT_SUGGESTIONS);
+  const [source, setSource] = useState('');
+  const logRef = useRef(null);
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, typing]);
+
+  async function send(raw) {
+    const text = (raw ?? input).trim();
+    if (!text || typing) return;
+    setMessages((m) => [...m, { role: 'user', text }]);
+    setInput('');
+    setTyping(true);
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text }),
+      });
+      if (!res.ok) throw new Error('api');
+      const body = await res.json();
+      setMessages((m) => [...m, { role: 'assistant', text: body.reply }]);
+      if (Array.isArray(body.suggestions) && body.suggestions.length) setSuggestions(body.suggestions);
+      setSource('Answered by the Java API');
+    } catch {
+      await new Promise((r) => setTimeout(r, 450));
+      setMessages((m) => [...m, { role: 'assistant', text: localChatAnswer(text) }]);
+      setSuggestions(CHAT_SUGGESTIONS);
+      setSource('Backend offline — answered locally in your browser');
+    } finally {
+      setTyping(false);
+    }
+  }
+
+  return (
+    <section id="chat" className="section split">
+      <div>
+        <p className="eyebrow">08 · Ask Octavia</p>
+        <h2>Try the assistant, right here.</h2>
+        <p>
+          This chat runs on the Java Spring Boot API (<code>POST /api/chat</code>) — a rule-based
+          engine answering questions about capabilities, ROI, security, governance and demos.
+          No API keys, no waiting. If the backend is offline, it answers locally instead.
+        </p>
+        {source && <p className="form-state" role="status">{source}</p>}
+      </div>
+      <div className="chat-card">
+        <div className="chat-log" ref={logRef} aria-live="polite">
+          {messages.map((m, i) => (
+            <div key={i} className={`chat-bubble ${m.role}`}>{m.text}</div>
+          ))}
+          {typing && (
+            <div className="chat-bubble assistant typing" aria-label="Octavia is typing">
+              <span /><span /><span />
+            </div>
+          )}
+        </div>
+        <div className="chat-suggestions">
+          {suggestions.map((q) => (
+            <button key={q} type="button" className="chat-chip" onClick={() => send(q)} disabled={typing}>{q}</button>
+          ))}
+        </div>
+        <form
+          className="chat-form"
+          onSubmit={(e) => { e.preventDefault(); send(); }}
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask about ROI, security, demos…"
+            aria-label="Your question for Octavia"
+            maxLength={500}
+          />
+          <button className="button small" type="submit" disabled={typing || !input.trim()}>Send</button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function DashboardSection({ refreshKey }) {
+  const [stats, setStats] = useState(null);
+  const [state, setState] = useState('loading');
+
+  const load = () => {
+    setState('loading');
+    fetch('/api/dashboard/stats')
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((body) => { setStats(body); setState('live'); })
+      .catch(() => setState('offline'));
+  };
+
+  useEffect(load, [refreshKey]);
+
+  return (
+    <section id="dashboard" className="section">
+      <p className="eyebrow">09 · Dashboard</p>
+      <h2>Demo requests, live from the database.</h2>
+      <p>
+        Leads submitted above are persisted with Spring Data JPA (H2 file database), so they
+        survive backend restarts. This view reads <code>GET /api/dashboard/stats</code>.
+      </p>
+      {state === 'offline' && (
+        <div className="dash-offline" role="status">
+          <strong>Backend offline.</strong> The dashboard needs the Java API — on the GitHub Pages
+          build there is no server behind it. Run the backend locally and refresh to see live leads.
+          <button type="button" className="button small ghost" onClick={load}>Retry</button>
+        </div>
+      )}
+      {state === 'loading' && <p className="form-state" role="status">Loading dashboard…</p>}
+      {state === 'live' && stats && (
+        <>
+          <div className="dash-stats">
+            <div className="dash-stat"><strong>{stats.totalLeads}</strong><span>Total demo requests</span></div>
+            <div className="dash-stat"><strong>{stats.leadsToday}</strong><span>Received today</span></div>
+            <div className="dash-stat"><strong>{stats.recentLeads.length}</strong><span>Shown below (latest)</span></div>
+          </div>
+          {stats.recentLeads.length === 0 ? (
+            <p className="form-state">No demo requests yet — submit the form above and it will appear here.</p>
+          ) : (
+            <div className="dash-table-wrap">
+              <table className="dash-table">
+                <thead>
+                  <tr><th>Name</th><th>Company</th><th>Email</th><th>Team size</th><th>Received</th></tr>
+                </thead>
+                <tbody>
+                  {stats.recentLeads.map((lead) => (
+                    <tr key={lead.id}>
+                      <td data-label="Name">{lead.name}</td>
+                      <td data-label="Company">{lead.company}</td>
+                      <td data-label="Email">{lead.email}</td>
+                      <td data-label="Team size">{lead.teamSize || '—'}</td>
+                      <td data-label="Received">{new Date(lead.createdAt).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button type="button" className="button small ghost dash-refresh" onClick={load}>Refresh</button>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function App() {
   const active = useActiveChapter();
   const [apiStatus, setApiStatus] = useState('checking');
@@ -140,6 +336,7 @@ export default function App() {
   const [roiSource, setRoiSource] = useState('');
   const [lead, setLead] = useState({ name: '', email: '', company: '', teamSize: '', message: '' });
   const [leadState, setLeadState] = useState('');
+  const [dashRefresh, setDashRefresh] = useState(0);
 
   useEffect(() => {
     fetch('/api/health')
@@ -185,6 +382,7 @@ export default function App() {
       if (!res.ok) throw new Error(body.message || 'Please check the form and try again.');
       setLeadState(`Thanks ${lead.name.split(' ')[0]} — your demo request is in. Reference: ${body.id}`);
       setLead({ name: '', email: '', company: '', teamSize: '', message: '' });
+      setDashRefresh((n) => n + 1);
     } catch (err) {
       setLeadState(err.message === 'Failed to fetch' ? 'Backend is offline, so nothing was sent. Start the Java API and try again.' : err.message);
     }
@@ -201,6 +399,8 @@ export default function App() {
           <a href="#capabilities">Capabilities</a>
           <a href="#security">Security</a>
           <a href="#roi">ROI</a>
+          <a href="#chat">Ask Octavia</a>
+          <a href="#dashboard">Dashboard</a>
           <span className={`api-pill ${apiStatus}`}>API {apiStatus}</span>
           <a className="button small" href="#demo">Book a demo</a>
         </nav>
@@ -354,6 +554,9 @@ export default function App() {
             {leadState && <p className="form-state" role="status">{leadState}</p>}
           </form>
         </section>
+
+        <ChatSection />
+        <DashboardSection refreshKey={dashRefresh} />
       </main>
 
       <footer>
