@@ -1,0 +1,19 @@
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Backend
+backend/target/
+*.class
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.log
